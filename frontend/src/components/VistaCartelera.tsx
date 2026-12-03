@@ -1,23 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Play, TriangleAlert, X } from 'lucide-react';
+import { Play, Ticket, TriangleAlert, X } from 'lucide-react';
 import { MarcoLuces } from './MarcoLuces';
 import { SelectorDias } from './SelectorDias';
 import { Letrero } from './Letrero';
 import { ChipsHorario } from './ChipsHorario';
-import { API, DIAS, duracionTexto, etiquetaTipo, fechaDia, gradienteTipo, prediccion } from '../lib/dominio';
+import { API, DIAS, calcularMonotonia, duracionTexto, etiquetaTipo, fechaDia, gradienteTipo, prediccion } from '../lib/dominio';
 import type { Catalogo, Funcion, Pelicula } from '../lib/dominio';
 import { urlPoster } from '../lib/posters';
 
-type Props = { catalogo: Catalogo; funciones: Funcion[]; convergencia: number[]; dia: number; setDia: (dia: number) => void; estado: string; generando: boolean; generar: () => void; ahora: Date };
+type Props = { catalogo: Catalogo; funciones: Funcion[]; convergencia: number[]; dia: number; setDia: (dia: number) => void; estado: string; generando: boolean; generar: () => void; abrirVenta: (f?: Funcion | null) => void; ahora: Date };
 
 const formatoNumero = (n: number) => Math.round(n).toLocaleString('es-BO');
 
-export function VistaCartelera({ catalogo, funciones, convergencia, dia, setDia, estado, generando, generar, ahora }: Props) {
+export function VistaCartelera({ catalogo, funciones, convergencia, dia, setDia, estado, generando, generar, abrirVenta, ahora }: Props) {
   const [detalle, setDetalle] = useState<Pelicula | null>(null);
   const delDia = useMemo(() => funciones.filter((f) => f.dia === dia).sort((a, b) => a.inicio - b.inicio), [funciones, dia]);
   const predicciones = useMemo(() => delDia.map(prediccion), [delDia]);
   const esperadosDia = predicciones.reduce((acc, p) => acc + p.espectadores, 0);
   const enRiesgo = predicciones.filter((p) => p.enRiesgo).length;
+  const resumenMonotonia = useMemo(() => calcularMonotonia(funciones), [funciones]);
   const utilidad = convergencia.length ? convergencia[convergencia.length - 1] : null;
   const hayCartelera = funciones.length > 0;
 
@@ -36,16 +37,26 @@ export function VistaCartelera({ catalogo, funciones, convergencia, dia, setDia,
 
       <div className="barra-acciones">
         <p className="estado-motor"><span className="punto-dorado" /> {estado}</p>
-        <button className="btn-dorado" onClick={generar} disabled={generando}><Play size={16} /> {generando ? 'Generando…' : 'Generar cartelera'}</button>
+        <div className="grupo-botones">
+          <button className="btn-contorno" onClick={() => abrirVenta(delDia[0] ?? funciones[0] ?? null)}>
+            <Ticket size={16} /> Registrar venta real
+          </button>
+          <button className="btn-dorado" onClick={generar} disabled={generando}><Play size={16} /> {generando ? 'Generando…' : 'Generar cartelera'}</button>
+        </div>
       </div>
 
       <SelectorDias dia={dia} setDia={setDia} ahora={ahora} />
 
-      <div className="resumen">
+      <div className="resumen resumen-cinco">
         <div className="tarjeta-dato"><span>Utilidad U(C)</span><b>{utilidad === null ? '—' : formatoNumero(utilidad)}</b><small>Semana completa · AG</small></div>
         <div className="tarjeta-dato"><span>Espectadores esperados</span><b>{hayCartelera ? formatoNumero(esperadosDia) : '—'}</b><small>{DIAS[dia]} · red bayesiana</small></div>
         <div className="tarjeta-dato"><span>Funciones del día</span><b>{hayCartelera ? delDia.length : '—'}</b><small>{hayCartelera ? `${new Set(delDia.map((f) => f.sala)).size} de 6 salas activas` : 'Sin cartelera generada'}</small></div>
         <div className="tarjeta-dato"><span>Funciones en riesgo</span><b>{hayCartelera ? enRiesgo : '—'}</b><small>P(baja) &gt; 50 %</small></div>
+        <div className="tarjeta-dato">
+          <span>Monotonía horaria</span>
+          <b>{hayCartelera ? resumenMonotonia.totalExcesos : '—'}</b>
+          <small>{!hayCartelera ? 'Variedad semanal' : resumenMonotonia.totalExcesos === 0 ? 'Variedad óptima (≤2 días/hora)' : `−${resumenMonotonia.penalizacion} pts en U(C)`}</small>
+        </div>
       </div>
 
       <h2 className="titulo-seccion">EN EXHIBICIÓN</h2>
@@ -73,7 +84,15 @@ export function VistaCartelera({ catalogo, funciones, convergencia, dia, setDia,
         })}
       </section>
 
-      {detalle && <DetallePelicula pelicula={detalle} funciones={funciones.filter((f) => f.pelicula.id === detalle.id)} ahora={ahora} cerrar={() => setDetalle(null)} />}
+      {detalle && (
+        <DetallePelicula
+          pelicula={detalle}
+          funciones={funciones.filter((f) => f.pelicula.id === detalle.id)}
+          ahora={ahora}
+          cerrar={() => setDetalle(null)}
+          abrirVenta={(f) => { setDetalle(null); abrirVenta(f); }}
+        />
+      )}
     </>
   );
 }
@@ -103,13 +122,15 @@ export function Poster({ pelicula, alto }: { pelicula: Pelicula; alto?: number }
  * Modal de detalle de una película con sus horarios de la semana. Lo usan el admin y la cartelera pública;
  * con `publico` oculta todo lo interno (ID, semana en cartelera, espectadores esperados) y muestra el aviso +18.
  */
-export function DetallePelicula({ pelicula, funciones, ahora, cerrar, publico = false }: { pelicula: Pelicula; funciones: Funcion[]; ahora: Date; cerrar: () => void; publico?: boolean }) {
+export function DetallePelicula({ pelicula, funciones, ahora, cerrar, publico = false, abrirVenta }: { pelicula: Pelicula; funciones: Funcion[]; ahora: Date; cerrar: () => void; publico?: boolean; abrirVenta?: (f: Funcion) => void }) {
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => e.key === 'Escape' && cerrar();
     window.addEventListener('keydown', tecla);
     return () => window.removeEventListener('keydown', tecla);
   }, [cerrar]);
   const semana = publico ? 0 : funciones.reduce((acc, f) => acc + prediccion(f).espectadores, 0);
+  const horariosUnicos = useMemo(() => new Set(funciones.map((f) => f.inicio)).size, [funciones]);
+  const monoPeli = useMemo(() => calcularMonotonia(funciones).totalExcesos, [funciones]);
   return (
     <div className="modal-fondo" onClick={cerrar}>
       <div className="modal detalle-pelicula" role="dialog" aria-modal="true" aria-label={pelicula.titulo} onClick={(e) => e.stopPropagation()}>
@@ -124,7 +145,19 @@ export function DetallePelicula({ pelicula, funciones, ahora, cerrar, publico = 
           ) : (
             <>
               <p className="pelicula-meta">{pelicula.id} · {etiquetaTipo(pelicula.tipo)} · {duracionTexto(pelicula.duracion)} · Semana {pelicula.semana_cartelera} en cartelera</p>
-              <p className="esperado">Esperado en la semana: <b>{funciones.length ? `${formatoNumero(semana)} esp.` : '—'}</b></p>
+              <div className="detalle-resumen-fila">
+                <p className="esperado">Esperado en la semana: <b>{funciones.length ? `${formatoNumero(semana)} esp.` : '—'}</b></p>
+                {funciones.length > 0 && (
+                  <span className="pildora-variedad">
+                    {horariosUnicos} horarios distintos · {monoPeli === 0 ? 'Sin monotonía' : `${monoPeli} rep.`}
+                  </span>
+                )}
+              </div>
+              {funciones.length > 0 && abrirVenta && (
+                <button type="button" className="btn-contorno ancho" onClick={() => abrirVenta(funciones[0])}>
+                  <Ticket size={15} /> Registrar venta real para aprender en Red Bayesiana
+                </button>
+              )}
             </>
           )}
           {funciones.length ? DIAS.map((nombre, d) => {

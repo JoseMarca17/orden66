@@ -382,6 +382,47 @@ h1, h2, h3, p { margin: 0; }
 .aviso-edad { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 8px; border: 1px solid var(--vino-claro); background: rgba(163, 18, 47, .22); color: var(--crema); font-size: 14px; font-weight: 600; }
 .aviso-edad svg { color: var(--dorado); }
 
+/* ───────── Mejoras Examen Final: Aprendizaje en línea y Monotonía ───────── */
+.grupo-botones { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.btn-contorno.ancho { width: 100%; justify-content: center; }
+.btn-chico { padding: 6px 11px; font-size: 12px; }
+.resumen.resumen-cinco { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.detalle-resumen-fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pildora-variedad { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--dorado-fino); background: rgba(245, 197, 66, .09); color: var(--dorado-claro); font-size: 12px; font-weight: 600; }
+
+.modal-venta { width: min(650px, 100%); }
+.venta-aforo { display: flex; flex-direction: column; gap: 10px; }
+.chips-rapidos { display: flex; flex-wrap: wrap; gap: 8px; }
+.resultado-aprendizaje {
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 15px 16px; border-radius: 11px;
+  background: rgba(26, 2, 8, .72); border: 1px solid var(--dorado-fino);
+}
+.resultado-aprendizaje.compacto { padding: 13px 14px; }
+.resultado-cabecera { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--texto-2); }
+.resultado-cabecera span { display: inline-flex; align-items: center; gap: 6px; }
+.resultado-cabecera span svg { color: var(--dorado); }
+.badge-clase { padding: 4px 9px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: .06em; }
+.badge-clase.clase-alta { background: rgba(245, 197, 66, .22); border: 1px solid var(--dorado); color: var(--dorado-claro); }
+.badge-clase.clase-media { background: rgba(201, 160, 58, .16); border: 1px solid var(--dorado-fino); color: var(--crema); }
+.badge-clase.clase-baja { background: rgba(163, 18, 47, .3); border: 1px solid var(--vino-claro); color: var(--crema); }
+.comparativa-rb { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.columna-rb { padding: 11px 12px; border-radius: 9px; background: rgba(38, 4, 15, .85); border: 1px solid var(--tarjeta-borde); display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--texto-2); }
+.columna-rb.destacada { border-color: var(--dorado); background: rgba(245, 197, 66, .06); }
+.columna-rb small { font-size: 10px; font-weight: 800; letter-spacing: .14em; color: var(--dorado-fino); }
+.columna-rb b { color: var(--crema); }
+.esp-linea b { font-family: var(--titulos); font-size: 22px; font-weight: 400; color: var(--dorado-claro); letter-spacing: .03em; }
+.nota-persistencia { font-size: 12px; color: var(--texto-2); }
+.nota-persistencia code, .texto-panel code { padding: 2px 6px; border-radius: 4px; background: rgba(26, 2, 8, .75); border: 1px solid var(--tarjeta-borde); color: var(--dorado-claro); font-size: 11px; }
+.texto-panel { font-size: 13px; line-height: 1.5; color: var(--texto-2); }
+.caja-tenue { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 10px; border: 1px dashed var(--tarjeta-borde); background: rgba(26, 2, 8, .45); font-size: 13px; color: var(--texto-2); }
+.caja-tenue svg { flex-shrink: 0; color: var(--dorado-fino); }
+.lista-monotonia { display: flex; flex-direction: column; gap: 11px; }
+.fila-monotonia { display: flex; flex-direction: column; gap: 5px; }
+.fila-monotonia-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--texto); }
+.fila-monotonia-top b { color: var(--dorado-claro); }
+.fila-monotonia-top small { color: var(--texto-2); font-size: 11.5px; }
+
 /* ───────── Responsive ───────── */
 @media (max-width: 1180px) {
   .contenido { padding: 36px 32px 64px; }

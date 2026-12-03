@@ -1,5 +1,6 @@
 """Algoritmo genético para maximizar la utilidad de una cartelera."""
 
+from collections import defaultdict
 from copy import deepcopy
 import random
 
@@ -10,15 +11,30 @@ from .models import Calendario, Cartelera, Funcion, simultaneas_de
 from .validator import validar
 
 
+def monotonia(cartelera: Cartelera) -> int:
+    """Cuenta cuántos días en exceso repite una misma película exactamente el mismo horario de inicio.
+
+    Repetir hasta ``config.MAX_DIAS_MISMO_HORARIO`` días en la semana no penaliza; cada día adicional
+    en el mismo ``(pelicula_id, inicio)`` suma 1 exceso de monotonía."""
+    dias_por_pelicula_y_hora: dict[tuple[str, int], set[int]] = defaultdict(set)
+    for funcion in cartelera.funciones:
+        dias_por_pelicula_y_hora[(funcion.pelicula.id, funcion.inicio)].add(funcion.dia)
+    return sum(
+        max(0, len(dias) - config.MAX_DIAS_MISMO_HORARIO)
+        for dias in dias_por_pelicula_y_hora.values()
+    )
+
+
 def utilidad(cartelera: Cartelera, calendario: Calendario, red: RedBayesiana) -> float:
-    """U(C) = espectadores esperados − λ × funciones en riesgo (P(baja) > UMBRAL_RIESGO)."""
+    """U(C) = espectadores esperados − λ × en_riesgo − μ × monotonía horaria."""
     valor = 0.0
     en_riesgo = 0
     for funcion, simultanea in zip(cartelera.funciones, simultaneas_de(cartelera.funciones)):
         prediccion = red.prediccion(funcion, calendario, simultanea)
         valor += prediccion["esperados"]
         en_riesgo += prediccion["en_riesgo"]
-    return valor - config.LAMBDA * en_riesgo
+    exceso_monotonia = monotonia(cartelera)
+    return valor - config.LAMBDA * en_riesgo - config.PENALIZACION_MONOTONIA * exceso_monotonia
 
 
 class AlgoritmoGenetico:

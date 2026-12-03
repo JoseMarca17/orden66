@@ -51,8 +51,7 @@ def test_generar_devuelve_prediccion_por_funcion_y_guarda_la_ultima(tmp_path, mo
     assert api.cartelera_ultima()["fecha"] == resultado["fecha"]
 
 
-def test_endpoints_de_adorno_responden_501():
-    for llamada in (lambda: api.registrar_venta("P01", "S1", 0, 600, 10), api.simular_ventas):
-        with pytest.raises(HTTPException) as error:
-            llamada()
-        assert error.value.status_code == 501
+def test_endpoint_de_adorno_simular_ventas_responde_501():
+    with pytest.raises(HTTPException) as error:
+        api.simular_ventas()
+    assert error.value.status_code == 501

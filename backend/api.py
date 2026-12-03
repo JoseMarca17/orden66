@@ -20,9 +20,9 @@ except ImportError:  # Permite importar el núcleo sin instalar la capa web.
 
 from .core import config
 from .core.agent import AgenteOrden66
-from .core.genetic_algo import utilidad
+from .core.genetic_algo import monotonia, utilidad
 from .core.historial import cargar_o_entrenar
-from .core.models import Calendario, Pelicula, Sala, simultaneas_de
+from .core.models import Calendario, Funcion, Pelicula, Sala, simultaneas_de
 
 ROOT = Path(__file__).resolve().parent
 STORAGE = ROOT / "storage"
@@ -46,9 +46,10 @@ def crear_calendario(feriados=(), promociones=()):
     return Calendario.crear(salas, peliculas, feriados=frozenset(feriados), promociones=frozenset(promociones))
 
 
-# Una sola red compartida, cargada al iniciar. Los trabajos solo la leen (no aprenden en línea),
-# así que se puede usar desde los hilos del executor sin bloqueo.
+# Una sola red compartida, cargada al iniciar. Los trabajos la leen para predecir y
+# /api/registrar-venta la actualiza (aprendizaje en línea), por eso la escritura va con ``red_lock``.
 red, origen_red = cargar_o_entrenar(MODELO_RB, HISTORIAL, crear_calendario())
+red_lock = Lock()
 
 
 def serializar_funcion(funcion, simultanea, calendario) -> dict:
@@ -87,6 +88,8 @@ def generar(parametros: dict, progreso=lambda n: None) -> dict:
         "fecha": datetime.now().astimezone().isoformat(timespec="seconds"),
         "parametros": parametros,
         "utilidad": round(utilidad(cartelera, calendario, red), 2),
+        "monotonia": monotonia(cartelera),
+        "penalizacion_monotonia": round(config.PENALIZACION_MONOTONIA * monotonia(cartelera), 2),
         "funciones": [serializar_funcion(f, s, calendario) for f, s in zip(cartelera.funciones, simultaneas)],
         "convergencia": curva,
     }
@@ -106,6 +109,40 @@ def leer_ultima() -> dict | None:
     if not CARTELERA_ULTIMA.exists():
         return None
     return json.loads(CARTELERA_ULTIMA.read_text(encoding="utf-8"))
+
+
+def registrar_venta_real(pelicula_id: str, sala: str, dia: int, inicio: int, espectadores: int, simultanea: int | None = None) -> dict:
+    """Aprendizaje en línea: convierte una venta real en un conteo más de la red bayesiana.
+
+    Usa el calendario (feriados/promociones) de la última cartelera generada y, si no se indica
+    ``simultanea``, la toma de esa misma cartelera. Devuelve la predicción antes y después."""
+    ultima = leer_ultima() or {}
+    parametros = ultima.get("parametros", {})
+    calendario = crear_calendario(parametros.get("feriados", ()), parametros.get("promociones", ()))
+    pelicula = next((p for p in calendario.peliculas if p.id == pelicula_id), None)
+    sala_obj = next((s for s in calendario.salas if s.id == sala), None)
+    if pelicula is None: raise LookupError(f"La película {pelicula_id} no existe en el catálogo")
+    if sala_obj is None: raise LookupError(f"La sala {sala} no existe")
+    if dia not in config.DIAS: raise ValueError("dia debe estar entre 0 (lunes) y 6 (domingo)")
+    if not 0 <= espectadores <= sala_obj.capacidad:
+        raise ValueError(f"espectadores debe estar entre 0 y {sala_obj.capacidad} (capacidad de {sala})")
+    if simultanea is None:
+        simultanea = next((f.get("simultanea", 0) for f in ultima.get("funciones", [])
+                           if (f["pelicula"]["id"], f["sala"], f["dia"], f["inicio"]) == (pelicula_id, sala, dia, inicio)), 0)
+    funcion = Funcion(pelicula, sala, dia, inicio)
+    with red_lock:
+        antes = red.prediccion(funcion, calendario, simultanea)
+        red.actualizar_con_ventas([(funcion, espectadores, simultanea)], calendario)
+        despues = red.prediccion(funcion, calendario, simultanea)
+        red.guardar(MODELO_RB)
+        total = int(red.conteos.sum())
+    resumen = lambda p: {"baja": round(float(p["probabilidades"][0]), 4), "media": round(float(p["probabilidades"][1]), 4), "alta": round(float(p["probabilidades"][2]), 4), "espectadores_esperados": round(p["esperados"], 1)}
+    return {
+        "registrada": True, "pelicula": pelicula.titulo, "sala": sala, "dia": dia, "inicio": inicio,
+        "espectadores": espectadores, "ocupacion_real": round(espectadores / sala_obj.capacidad, 4),
+        "clase_aprendida": config.CLASES_OCUPACION[red._clase(espectadores / sala_obj.capacidad)],
+        "simultanea": simultanea, "antes": resumen(antes), "despues": resumen(despues), "total_conteos": total,
+    }
 
 
 def diagnostico_rb() -> dict:
@@ -185,12 +222,17 @@ if FastAPI is not None:
         if ultima is None: raise HTTPException(404, "Todavía no se generó ninguna cartelera")
         return ultima
 
-    # Endpoints de adorno: existían como maqueta y no registraban ni simulaban nada.
-    # Responden 501 hasta que se implementen de verdad (aprendizaje con ventas reales).
     @app.post("/api/registrar-venta")
-    def registrar_venta(pelicula_id: str, sala: str, dia: int, inicio: int, espectadores: int):
-        raise HTTPException(501, "No implementado: registrar ventas reales todavía no actualiza la red bayesiana.")
+    def registrar_venta(pelicula_id: str, sala: str, dia: int, inicio: int, espectadores: int, simultanea: int | None = None):
+        """Registra la venta real de una función y la red bayesiana aprende de ella (guarda el modelo)."""
+        try:
+            return registrar_venta_real(pelicula_id, sala, dia, inicio, espectadores, simultanea)
+        except LookupError as error:
+            raise HTTPException(404, str(error))
+        except ValueError as error:
+            raise HTTPException(422, str(error))
 
+    # Endpoint de adorno: existía como maqueta. Responde 501 hasta que se implemente.
     @app.post("/api/simular-ventas")
     def simular_ventas():
         raise HTTPException(501, "No implementado: la simulación de ventas sobre funciones pasadas todavía no existe en la API.")

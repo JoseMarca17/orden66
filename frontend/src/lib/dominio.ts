@@ -36,7 +36,85 @@ export const JORNADA = 840; // 10:00 → 24:00
 export const LIMPIEZA = 20;
 /** Igual que config.UMBRAL_RIESGO del backend: una función está en riesgo si P(baja) > 0.5. */
 export const UMBRAL_RIESGO = 0.5;
+/** Igual que config.MAX_DIAS_MISMO_HORARIO y config.PENALIZACION_MONOTONIA del backend. */
+export const MAX_DIAS_MISMO_HORARIO = 2;
+export const PENALIZACION_MONOTONIA = 15;
 const VALOR_CLASE = [0.15, 0.45, 0.8]; // igual que config.VALORES_CLASE
+
+export type ResumenVentaRB = { baja: number; media: number; alta: number; espectadores_esperados: number };
+export type ResultadoVentaReal = {
+  registrada: boolean;
+  pelicula: string;
+  sala: string;
+  dia: number;
+  inicio: number;
+  espectadores: number;
+  ocupacion_real: number;
+  clase_aprendida: 'baja' | 'media' | 'alta';
+  simultanea: number;
+  antes: ResumenVentaRB;
+  despues: ResumenVentaRB;
+  total_conteos: number;
+};
+
+export type DetalleMonotonia = { peliculaId: string; titulo: string; inicio: number; dias: number[]; exceso: number };
+export type ResumenMonotonia = {
+  totalExcesos: number;
+  penalizacion: number;
+  bloquesRepetidos: DetalleMonotonia[];
+  porPelicula: { id: string; titulo: string; funciones: number; horariosDistintos: number; excesos: number }[];
+};
+
+/** Réplica exacta de `monotonia(cartelera)` en backend/core/genetic_algo.py + desglose visual por película. */
+export function calcularMonotonia(funciones: Funcion[]): ResumenMonotonia {
+  const mapa = new Map<string, { peliculaId: string; titulo: string; inicio: number; dias: Set<number> }>();
+  const pelis = new Map<string, { id: string; titulo: string; funciones: number; horarios: Set<number>; excesos: number }>();
+
+  for (const f of funciones) {
+    const clave = `${f.pelicula.id}::${f.inicio}`;
+    if (!mapa.has(clave)) {
+      mapa.set(clave, { peliculaId: f.pelicula.id, titulo: f.pelicula.titulo, inicio: f.inicio, dias: new Set() });
+    }
+    mapa.get(clave)!.dias.add(f.dia);
+
+    if (!pelis.has(f.pelicula.id)) {
+      pelis.set(f.pelicula.id, { id: f.pelicula.id, titulo: f.pelicula.titulo, funciones: 0, horarios: new Set(), excesos: 0 });
+    }
+    const infoPeli = pelis.get(f.pelicula.id)!;
+    infoPeli.funciones += 1;
+    infoPeli.horarios.add(f.inicio);
+  }
+
+  let totalExcesos = 0;
+  const bloquesRepetidos: DetalleMonotonia[] = [];
+  for (const item of mapa.values()) {
+    const exceso = Math.max(0, item.dias.size - MAX_DIAS_MISMO_HORARIO);
+    if (exceso > 0) {
+      totalExcesos += exceso;
+      bloquesRepetidos.push({
+        peliculaId: item.peliculaId,
+        titulo: item.titulo,
+        inicio: item.inicio,
+        dias: [...item.dias].sort((a, b) => a - b),
+        exceso,
+      });
+      const p = pelis.get(item.peliculaId);
+      if (p) p.excesos += exceso;
+    }
+  }
+
+  bloquesRepetidos.sort((a, b) => b.exceso - a.exceso || a.inicio - b.inicio);
+  const porPelicula = [...pelis.values()]
+    .map((p) => ({ id: p.id, titulo: p.titulo, funciones: p.funciones, horariosDistintos: p.horarios.size, excesos: p.excesos }))
+    .sort((a, b) => b.excesos - a.excesos || b.horariosDistintos - a.horariosDistintos);
+
+  return {
+    totalExcesos,
+    penalizacion: totalExcesos * PENALIZACION_MONOTONIA,
+    bloquesRepetidos,
+    porPelicula,
+  };
+}
 /** Lo que devuelve la red bayesiana de la API sin entrenar (Laplace con conteos en cero). */
 export const PRIOR_UNIFORME = [1 / 3, 1 / 3, 1 / 3];
 

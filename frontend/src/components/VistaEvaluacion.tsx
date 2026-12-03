@@ -1,6 +1,11 @@
-import { BarChart3, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { BarChart3, Clock, Database, RefreshCw, Ticket } from 'lucide-react';
+import { API, DIAS_CORTOS, MAX_DIAS_MISMO_HORARIO, PENALIZACION_MONOTONIA, calcularMonotonia, hora } from '../lib/dominio';
+import type { Funcion, ResultadoVentaReal } from '../lib/dominio';
 
 const DEMO = [6120, 6940, 7480, 7810, 8090, 8350, 8520, 8670, 8790, 8910, 8990, 9060];
+
+type DiagnosticoRB = { entrenada: boolean; forma: number[]; total_conteos: number; origen: string };
 
 function GraficoLinea({ valores }: { valores: number[] }) {
   const datos = valores.length ? valores : DEMO;
@@ -23,17 +28,41 @@ function GraficoLinea({ valores }: { valores: number[] }) {
   );
 }
 
-export function VistaEvaluacion({ convergencia, irACartelera }: { convergencia: number[]; irACartelera: () => void }) {
+type Props = {
+  convergencia: number[];
+  funciones: Funcion[];
+  ultimaVenta: ResultadoVentaReal | null;
+  abrirVenta: () => void;
+  irACartelera: () => void;
+};
+
+export function VistaEvaluacion({ convergencia, funciones, ultimaVenta, abrirVenta, irACartelera }: Props) {
   const datos = convergencia.length ? convergencia : DEMO;
   const maxU = Math.max(...datos, 1); const minU = Math.min(...datos, 0);
   const metricas = [Math.max(28, (minU / maxU) * 100), Math.max(44, (minU / maxU) * 100 + 12), Math.min(98, (maxU / maxU) * 100)];
   const hay = convergencia.length > 0;
+
+  const [saludRB, setSaludRB] = useState<DiagnosticoRB | null>(null);
+  useEffect(() => {
+    fetch(`${API}/health/rb`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: DiagnosticoRB | null) => { if (d) setSaludRB(d); })
+      .catch(() => undefined);
+  }, [ultimaVenta]);
+
+  const mono = useMemo(() => calcularMonotonia(funciones), [funciones]);
+  const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
+
   return (
     <>
       <header className="encabezado-vista">
-        <div><p className="antetitulo">RESULTADOS DEL AGENTE</p><h1>RENDIMIENTO Y CONVERGENCIA</h1></div>
-        <button className="btn-contorno" onClick={irACartelera}><RefreshCw size={16} /> Usar última ejecución</button>
+        <div><p className="antetitulo">RESULTADOS DEL AGENTE</p><h1>RENDIMIENTO, APRENDIZAJE Y VARIEDAD</h1></div>
+        <div className="grupo-botones">
+          <button className="btn-dorado" onClick={abrirVenta}><Ticket size={16} /> Registrar venta real</button>
+          <button className="btn-contorno" onClick={irACartelera}><RefreshCw size={16} /> Ver cartelera</button>
+        </div>
       </header>
+
       <div className="grilla-evaluacion">
         <section className="panel">
           <div className="panel-cabecera">
@@ -43,6 +72,7 @@ export function VistaEvaluacion({ convergencia, irACartelera }: { convergencia: 
           <GraficoLinea valores={convergencia} />
           <div className="panel-pie"><span>Inicio</span><span>{hay ? `${convergencia.length} generaciones evaluadas` : 'Sin datos todavía'}</span></div>
         </section>
+
         <section className="panel">
           <div className="panel-cabecera">
             <div><span className="antetitulo">COMPARATIVA</span><h3>MÉTODOS</h3></div>
@@ -56,7 +86,101 @@ export function VistaEvaluacion({ convergencia, irACartelera }: { convergencia: 
               </div>
             ))}
           </div>
-          <p className="panel-nota"><span className="punto-dorado" /> M3 combina PSR + red bayesiana + AG</p>
+          <p className="panel-nota"><span className="punto-dorado" /> M3 combina PSR + Red Bayesiana + AG con control de monotonía</p>
+        </section>
+      </div>
+
+      <div className="grilla-evaluacion">
+        <section className="panel">
+          <div className="panel-cabecera">
+            <div>
+              <span className="antetitulo">MEJORA 1 · POST /API/REGISTRAR-VENTA</span>
+              <h3>APRENDIZAJE EN LÍNEA (RED BAYESIANA)</h3>
+            </div>
+            <span className="cifra-chip">
+              {saludRB ? saludRB.total_conteos.toLocaleString('es-BO') : '16.000'} <small>conteos</small>
+            </span>
+          </div>
+
+          <p className="texto-panel">
+            Cada venta real en taquilla actualiza en tiempo real el tensor de conteos (<code>{saludRB ? saludRB.forma.join('×') : '3×3×3×2×2×4×3×3×2'}</code>) y guarda el modelo en <code>storage/modelo_rb.npy</code> sin reentrenar desde cero.
+          </p>
+
+          {ultimaVenta ? (
+            <div className="resultado-aprendizaje compacto">
+              <div className="resultado-cabecera">
+                <span>Última venta: <b>{ultimaVenta.pelicula}</b> ({ultimaVenta.sala} · {DIAS_CORTOS[ultimaVenta.dia]} {hora(ultimaVenta.inicio)})</span>
+                <b className={`badge-clase clase-${ultimaVenta.clase_aprendida}`}>
+                  {ultimaVenta.espectadores} esp. ({(ultimaVenta.ocupacion_real * 100).toFixed(1)}%) → {ultimaVenta.clase_aprendida.toUpperCase()}
+                </b>
+              </div>
+              <div className="comparativa-rb">
+                <div className="columna-rb">
+                  <small>ANTES</small>
+                  <p>P(alta): <b>{pct(ultimaVenta.antes.alta)}</b> · P(baja): <b>{pct(ultimaVenta.antes.baja)}</b></p>
+                  <p className="esp-linea">Esperados: <b>{ultimaVenta.antes.espectadores_esperados} esp.</b></p>
+                </div>
+                <div className="columna-rb destacada">
+                  <small>DESPUÉS</small>
+                  <p>P(alta): <b>{pct(ultimaVenta.despues.alta)}</b> · P(baja): <b>{pct(ultimaVenta.despues.baja)}</b></p>
+                  <p className="esp-linea">Esperados: <b>{ultimaVenta.despues.espectadores_esperados} esp.</b></p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="caja-tenue">
+              <Database size={18} />
+              <span>Aún no registraste ventas en esta sesión. Usa el botón para registrar boletos vendidos y observar el cambio en P(baja, media, alta).</span>
+            </div>
+          )}
+
+          <div className="panel-pie">
+            <span>Persistencia activa: {saludRB?.origen ?? 'archivo'}</span>
+            <button className="btn-contorno btn-chico" onClick={abrirVenta}><Ticket size={14} /> Registrar boletería</button>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-cabecera">
+            <div>
+              <span className="antetitulo">MEJORA 2 · DIVERSIDAD EN U(C)</span>
+              <h3>PENALIZACIÓN DE MONOTONÍA HORARIA</h3>
+            </div>
+            <span className="cifra-chip">
+              {funciones.length ? `−${mono.penalizacion}` : '0'} <small>pts U(C)</small>
+            </span>
+          </div>
+
+          <p className="texto-panel">
+            Evita encasillar una película todos los días a la misma hora: repetir un horario más de <b>{MAX_DIAS_MISMO_HORARIO} días/semana</b> resta <b>{PENALIZACION_MONOTONIA} pts</b> por día excedente en <code>U(C)</code>.
+          </p>
+
+          {funciones.length > 0 ? (
+            <div className="lista-monotonia">
+              {mono.porPelicula.slice(0, 5).map((p) => {
+                const ratio = Math.min(100, Math.round((p.horariosDistintos / Math.max(1, p.funciones)) * 100));
+                return (
+                  <div className="fila-monotonia" key={p.id}>
+                    <div className="fila-monotonia-top">
+                      <span><b>{p.id}</b> · {p.titulo}</span>
+                      <small>{p.horariosDistintos} horarios distintos / {p.funciones} func. {p.excesos > 0 ? `· (${p.excesos} exc.)` : '· Óptimo'}</small>
+                    </div>
+                    <div className="uso-barra"><i style={{ width: `${ratio}%` }} /></div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="caja-tenue">
+              <Clock size={18} />
+              <span>Genera una cartelera para inspeccionar la diversidad de horarios por película en la semana.</span>
+            </div>
+          )}
+
+          <div className="panel-pie">
+            <span>Excesos detectados: <b>{funciones.length ? mono.totalExcesos : 0}</b></span>
+            <span>Tolerancia: ≤{MAX_DIAS_MISMO_HORARIO} días/hora</span>
+          </div>
         </section>
       </div>
     </>

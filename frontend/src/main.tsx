@@ -8,10 +8,11 @@ import { VistaCartelera } from './components/VistaCartelera';
 import { PaginaSala, VistaSalas } from './components/VistaSalas';
 import { VistaCatalogo } from './components/VistaCatalogo';
 import { VistaEvaluacion } from './components/VistaEvaluacion';
+import { ModalRegistrarVenta } from './components/ModalRegistrarVenta';
 import { CarteleraPublica, EncabezadoPublico } from './components/VistaPublica';
 import { CLAVE_CARTELERA, guardarCartelera, leerCartelera } from './lib/almacen';
 import { API, catalogoInicial, indiceHoy, useAhora } from './lib/dominio';
-import type { Catalogo, Funcion, Pelicula, Vista } from './lib/dominio';
+import type { Catalogo, Funcion, Pelicula, ResultadoVentaReal, Vista } from './lib/dominio';
 import { hashPublico, hashSalas, leerRuta } from './lib/ruta';
 
 const MENU: [Vista, LucideIcon, string][] = [['cartelera', CalendarDays, 'Cartelera'], ['salas', Armchair, 'Salas'], ['catalogo', Film, 'Catálogo'], ['evaluacion', BarChart3, 'Evaluación']];
@@ -28,6 +29,34 @@ function App() {
   const [convergencia, setConvergencia] = useState<number[]>(() => guardada?.convergencia ?? []);
   const [catalogo, setCatalogo] = useState<Catalogo>(catalogoInicial);
   const [guardando, setGuardando] = useState(false);
+  const [ventaAbierta, setVentaAbierta] = useState(false);
+  const [funcionVenta, setFuncionVenta] = useState<Funcion | null>(null);
+  const [ultimaVenta, setUltimaVenta] = useState<ResultadoVentaReal | null>(null);
+
+  const abrirModalVenta = useCallback((f?: Funcion | null) => {
+    setFuncionVenta(f ?? null);
+    setVentaAbierta(true);
+  }, []);
+
+  const alRegistrarVenta = useCallback((res: ResultadoVentaReal, sel: { peliculaId: string; sala: string; dia: number; inicio: number }) => {
+    setUltimaVenta(res);
+    setFunciones((actuales) => {
+      const nuevas = actuales.map((f) => {
+        if (f.pelicula.id === sel.peliculaId && f.sala === sel.sala && f.dia === sel.dia && f.inicio === sel.inicio) {
+          return {
+            ...f,
+            probabilidades: { baja: res.despues.baja, media: res.despues.media, alta: res.despues.alta },
+            espectadores_esperados: Math.round(res.despues.espectadores_esperados),
+            en_riesgo: res.despues.baja > 0.5,
+          };
+        }
+        return f;
+      });
+      guardarCartelera(nuevas, convergencia);
+      return nuevas;
+    });
+    setEstado(`Venta registrada (${res.pelicula}) · RB actualizada (${res.total_conteos.toLocaleString('es-BO')} conteos)`);
+  }, [convergencia]);
 
   // Navegación por hash: el botón "atrás" y la recarga funcionan sin router.
   useEffect(() => {
@@ -137,12 +166,22 @@ function App() {
         <div className="nota-motor"><span className="punto-dorado" /> Motor operativo<br /><small>PSR · RB · AG</small></div>
       </aside>
       <main className="contenido">
-        {vista === 'cartelera' && <VistaCartelera catalogo={catalogo} funciones={funciones} convergencia={convergencia} dia={dia} setDia={setDia} estado={estado} generando={generando} generar={generar} ahora={ahora} />}
+        {vista === 'cartelera' && <VistaCartelera catalogo={catalogo} funciones={funciones} convergencia={convergencia} dia={dia} setDia={setDia} estado={estado} generando={generando} generar={generar} abrirVenta={abrirModalVenta} ahora={ahora} />}
         {vista === 'salas' && !ruta.salaId && <VistaSalas funciones={funciones} dia={dia} setDia={cambiarDia} ahora={ahora} generar={generar} generando={generando} />}
         {vista === 'salas' && ruta.salaId && <PaginaSala salaId={ruta.salaId} funciones={funciones} dia={dia} setDia={cambiarDia} ahora={ahora} generar={generar} generando={generando} />}
         {vista === 'catalogo' && <VistaCatalogo catalogo={catalogo} guardarPelicula={guardarPelicula} guardando={guardando} />}
-        {vista === 'evaluacion' && <VistaEvaluacion convergencia={convergencia} irACartelera={() => navegar('#/cartelera')} />}
+        {vista === 'evaluacion' && <VistaEvaluacion convergencia={convergencia} funciones={funciones} ultimaVenta={ultimaVenta} abrirVenta={() => abrirModalVenta(null)} irACartelera={() => navegar('#/cartelera')} />}
       </main>
+      {ventaAbierta && (
+        <ModalRegistrarVenta
+          catalogo={catalogo}
+          funciones={funciones}
+          diaInicial={dia}
+          funcionInicial={funcionVenta}
+          cerrar={() => setVentaAbierta(false)}
+          alRegistrar={alRegistrarVenta}
+        />
+      )}
     </div>
   );
 }

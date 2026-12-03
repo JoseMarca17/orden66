@@ -32,6 +32,11 @@ P_MUTACION = 0.2
 ELITISMO = 2
 TORNEO_K = 3
 LAMBDA = 25.0
+# Penalización de monotonía horaria: si una misma película repite exactamente la misma hora
+# de inicio en más de MAX_DIAS_MISMO_HORARIO días distintos de la semana, cada día excedente
+# resta PENALIZACION_MONOTONIA en U(C) para fomentar variedad de horarios para el público.
+MAX_DIAS_MISMO_HORARIO = 2
+PENALIZACION_MONOTONIA = 15.0
 # Una función está "en riesgo" (y U(C) resta LAMBDA) cuando la red le asigna P(baja) > UMBRAL_RIESGO.
 # Antes se penalizaba la ocupación esperada < 0.20, pero esa esperanza nunca baja de 0.15
 # (valor de la clase "baja") y casi no se activaba.
