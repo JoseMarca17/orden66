@@ -15,6 +15,13 @@ TIPOS = {"familiar_animada": 0, "superheroes_accion": 1, "otra_extranjera": 2, "
 EJES = ("clase", "tipo_dia", "franja", "feriado", "promocion", "tipo_pelicula", "semana", "capacidad", "simultaneas")
 
 
+def factor_trailer(pelicula_id: str) -> float:  # MEJORA TRAILER
+    """1 + BONUS_TRAILER × vistas / máx(vistas); 1.0 si está desactivado o la película no tiene dato."""  # MEJORA TRAILER
+    if not config.USAR_TRAILER or pelicula_id not in config.VISTAS_TRAILER:  # MEJORA TRAILER
+        return 1.0  # MEJORA TRAILER
+    return 1 + config.BONUS_TRAILER * config.VISTAS_TRAILER[pelicula_id] / max(config.VISTAS_TRAILER.values())  # MEJORA TRAILER
+
+
 class RedBayesiana:
     """Modelo 8 padres → ocupación, implementado con conteos discretos.
 
@@ -97,7 +104,8 @@ class RedBayesiana:
         p = self.probabilidades(funcion, calendario, simultaneas)
         ocupacion = float(np.dot(p, config.VALORES_CLASE))
         capacidad = next(s.capacidad for s in calendario.salas if s.id == funcion.sala)
-        return {"probabilidades": p, "ocupacion": ocupacion, "esperados": capacidad * ocupacion, "en_riesgo": bool(p[0] > config.UMBRAL_RIESGO)}
+        esperados = capacidad * ocupacion * factor_trailer(funcion.pelicula.id)  # MEJORA TRAILER
+        return {"probabilidades": p, "ocupacion": ocupacion, "esperados": esperados, "en_riesgo": bool(p[0] > config.UMBRAL_RIESGO)}  # MEJORA TRAILER
 
     def esperados(self, registro, calendario=None, simultaneas=None) -> float:
         if isinstance(registro, Funcion):

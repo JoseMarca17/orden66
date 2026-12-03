@@ -38,6 +38,13 @@ LAMBDA = 25.0
 UMBRAL_RIESGO = 0.5
 VALORES_CLASE = (0.15, 0.45, 0.80)  # ocupación representativa de baja, media y alta
 
+# Bonus de popularidad por vistas del tráiler: multiplica los espectadores esperados.
+USAR_TRAILER = True
+BONUS_TRAILER = 0.10   # máximo +10% para la película con más vistas
+VISTAS_TRAILER = {  # millones de vistas del tráiler (datos de ejemplo)
+    "P01": 7.0, "P02": 5.5, "P03": 4.0, "P04": 12.0, "P05": 8.5, "P06": 6.0,
+    "P07": 3.0, "P08": 2.5, "P09": 6.5, "P10": 1.8, "P11": 0.6, "P12": 0.9}
+
 TIPOS_DIA = ("laborable", "viernes", "fin_de_semana")
 FRANJAS = ("matine", "tarde", "noche")
 CLASES_OCUPACION = ("baja", "media", "alta")
